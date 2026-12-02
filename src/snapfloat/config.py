@@ -1,0 +1,30 @@
+"""Centralized application configuration."""
+
+from pathlib import Path
+import os
+
+DOCK_EXPANDED_HEIGHT = 110
+THUMBNAIL_WIDTH = 80
+THUMBNAIL_HEIGHT = 60
+THUMBNAIL_SPACING = 8
+TOP_TRIGGER_HEIGHT = 4
+EXPAND_DELAY_MS = 150
+COLLAPSE_DELAY_MS = 500
+EXPAND_ANIMATION_MS = 175
+MAX_HISTORY_ITEMS = 200
+CAPTURE_HIDE_DELAY_MS = 150
+LONG_CAPTURE_SAMPLE_SECONDS = 0.06
+LONG_CAPTURE_MAX_HEIGHT = 60000
+LONG_CAPTURE_MAX_PIXELS = 80000000
+LONG_CAPTURE_WARN_FRACTION = 0.80
+LONG_CAPTURE_URGENT_FRACTION = 0.95
+LONG_CAPTURE_SCROLL_INTERVAL_SECONDS = 0.18
+LONG_CAPTURE_STABLE_SAMPLES = 2
+LONG_CAPTURE_NO_MOVEMENT_TIMEOUT_SECONDS = 0.9
+
+
+def get_data_directory() -> Path:
+    """Return the per-user SnapFloat data directory."""
+    app_data = os.environ.get("APPDATA")
+    base = Path(app_data) if app_data else Path.home() / "AppData" / "Roaming"
+    return base / "SnapFloat"

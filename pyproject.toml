@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "snapfloat"
+version = "0.1.0"
+description = "A lightweight Windows screenshot and image transfer tool."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["PySide6==6.9.3", "mss>=10.0", "Pillow>=12.0", "PyAudioWPatch==0.2.12.9", "imageio-ffmpeg==0.6.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-qt>=4.4", "PyInstaller>=6.0"]
+
+[project.scripts]
+snapfloat = "snapfloat.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+qt_api = "pyside6"
+

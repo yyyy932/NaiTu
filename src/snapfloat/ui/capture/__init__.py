@@ -1,0 +1,1 @@
+"""Capture overlay UI components."""

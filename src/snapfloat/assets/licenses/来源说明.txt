@@ -1,0 +1,6 @@
+FFmpeg binary supplied by imageio-ffmpeg 0.6.0 Windows wheel (FFmpeg 7.1).
+https://github.com/imageio/imageio-ffmpeg
+https://github.com/imageio/ffmpeg-binaries
+https://ffmpeg.org/
+PyAudioWPatch 0.2.12.9: https://github.com/s0d3s/PyAudioWPatch
+See adjacent license texts and FFmpeg build configuration.
