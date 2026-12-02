@@ -2,6 +2,16 @@
 
 奶图是 Windows 10/11 64 位桌面截图和录屏工具。截完图后，可从屏幕顶部自动隐藏的图片栏拖出图片，或打开内置编辑器继续处理。需要记录操作过程时，可以录制屏幕和电脑播放的声音，再剪去多余片段。
 
+## 下载与使用
+
+[下载奶图 v0.1.0 Windows 64 位便携版（约 96 MB）](https://github.com/yyyy932/NaiTu/releases/download/v0.1.0/NaiTu-Windows-x64-portable.zip) · [查看发布页](https://github.com/yyyy932/NaiTu/releases/latest)
+
+1. 下载 `NaiTu-Windows-x64-portable.zip`，将整个压缩包解压到任意文件夹。
+2. 在解压后的文件夹中双击 `奶图.exe`。请将 `_internal` 文件夹和程序放在同一目录。
+3. 按 `Ctrl + Alt + X` 框选截图，或按 `Ctrl + K` 开始或结束录屏。
+
+适用于 Windows 10/11 64 位，无需安装 Python。
+
 ## 截图与文字识别
 
 | 操作 | 默认快捷键 |
