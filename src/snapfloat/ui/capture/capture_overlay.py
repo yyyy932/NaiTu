@@ -22,6 +22,8 @@ class CaptureOverlay(QWidget):
         self.setGeometry(screens[screen_index].geometry())
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint |
                             Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        # NaiwaIsland uses this title to distinguish the selection overlay from fullscreen apps.
+        self.setWindowTitle("奶图截图选区")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setMouseTracking(True)

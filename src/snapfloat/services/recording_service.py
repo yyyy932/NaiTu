@@ -12,6 +12,28 @@ import sys
 from PySide6.QtCore import QThread, Signal
 
 
+class AudioPacketTimeline:
+    """Place consecutive WASAPI packets by sample count despite timestamp jitter."""
+
+    def __init__(self, clock: float, rate: int) -> None:
+        self.clock = clock
+        self.rate = rate
+        self.next_frame = 0
+        self.previous_packet_end: float | None = None
+
+    def place(self, timestamp: float, frames: int) -> int:
+        if self.previous_packet_end is None:
+            position = max(0, round((timestamp - self.clock) * self.rate))
+        else:
+            gap = timestamp - self.previous_packet_end
+            # A device timestamp can vary by a few milliseconds between contiguous packets.
+            missing_frames = round(gap * self.rate) if gap > 0.012 else 0
+            position = self.next_frame + missing_frames
+        self.next_frame = position + frames
+        self.previous_packet_end = timestamp + frames / self.rate
+        return position
+
+
 def ffmpeg_path() -> Path:
     if getattr(sys, "frozen", False):
         binaries = list((Path(sys._MEIPASS) / "snapfloat/bin").glob("ffmpeg*.exe"))
@@ -100,6 +122,7 @@ class RecordingWorker(QThread):
                                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                            stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW)
                 clock = stream.get_time()
+                timeline = AudioPacketTimeline(clock, rate)
                 start = monotonic()
                 self.recording_start = start
                 stream.start_stream()
@@ -124,9 +147,9 @@ class RecordingWorker(QThread):
                         raise RuntimeError("声音采集缓冲区溢出，已停止以避免继续丢失声音。")
                     try:
                         data, timestamp = queue.get(timeout=0.03)
-                        position = max(0, round((timestamp - clock) * rate))
-                        if abs(position / rate - (monotonic() - start)) > 3:
+                        if abs(timestamp - clock - (monotonic() - start)) > 3:
                             raise RuntimeError("系统声音时钟发生跳变，请结束其他音频设备操作后重试。")
+                        position = timeline.place(timestamp, len(data) // frame_bytes)
                         if position > written:
                             write_silence(position - written)
                         skip = max(0, written - position)
@@ -147,7 +170,7 @@ class RecordingWorker(QThread):
                         data, timestamp = queue.get_nowait()
                     except Empty:
                         break
-                    position = max(0, round((timestamp - clock) * rate))
+                    position = timeline.place(timestamp, len(data) // frame_bytes)
                     if position > written:
                         write_silence(max(0, min(position, final_samples) - written))
                     data = data[max(0, written - position) * frame_bytes:]

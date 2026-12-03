@@ -13,7 +13,16 @@ from PySide6.QtCore import QRect, QTimer, Qt
 from PySide6.QtWidgets import QLabel
 
 from snapfloat.services.recording_controller import RecordingController, physical_bounds
-from snapfloat.services.recording_service import RecordingWorker, ffmpeg_path, recording_command
+from snapfloat.services.recording_service import AudioPacketTimeline, RecordingWorker, ffmpeg_path, recording_command
+
+
+def test_audio_packet_timeline_preserves_samples_through_timestamp_jitter():
+    timeline = AudioPacketTimeline(clock=10.0, rate=48000)
+    assert timeline.place(10.100, 960) == 4800
+    assert timeline.place(10.121, 960) == 5760
+    assert timeline.place(10.139, 960) == 6720
+    assert timeline.place(10.259, 960) == 12480
+    assert timeline.place(10.280, 960) == 13440
 
 
 def test_recording_command_keeps_audio_and_video_and_negative_coordinates(tmp_path):

@@ -119,7 +119,7 @@ def main() -> int:
     window.setCentralWidget(central)
     overlays: list[CaptureOverlay] = []
     hotkeys = HotkeyService()
-    dock = TopDock()
+    dock = TopDock(settings=settings)
     history = HistoryWindow(storage)
     history.deleted.connect(dock._dismiss_item)
     tray = TrayService(app, window, history)
