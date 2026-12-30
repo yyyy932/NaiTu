@@ -19,6 +19,9 @@ snapfloat = "snapfloat.app:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+snapfloat = ["assets/*.ico", "assets/*.png", "services/*.ps1"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

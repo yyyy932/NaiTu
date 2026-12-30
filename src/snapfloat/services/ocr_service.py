@@ -1,4 +1,4 @@
-"""Offline Windows OCR in an isolated cancellable process; no third-party engine."""
+"""Local RapidOCR with an isolated Windows OCR fallback."""
 
 import json
 import os
@@ -11,6 +11,7 @@ from time import monotonic
 from PySide6.QtCore import QRect, QThread, Signal, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 from snapfloat.services.ocr_text import prepare_text
+from snapfloat.services.local_ocr import LocalOcrError, LocalReader, arrange_lines
 
 
 class OcrError(RuntimeError):
@@ -31,10 +32,18 @@ def tile_regions(width: int, height: int) -> list[tuple[QRect, int, int]]:
 class OcrWorker(QThread):
     recognized = Signal(str, str)
     failed = Signal(str)
+    progress = Signal(str)
 
-    def __init__(self, image: QImage) -> None:
+    def __init__(self, image: QImage, *, mode: str = "auto", reader: LocalReader | None = None) -> None:
         super().__init__()
+        if mode not in ("auto", "enhance", "windows"):
+            raise ValueError(mode)
         self.image = image
+        self.mode = mode
+        self.reader = reader
+        self.engine = ""
+        self.uncertain = False
+        self.enhanced = False
         self.corrected_characters = 0
 
     def run(self) -> None:
@@ -51,6 +60,71 @@ class OcrWorker(QThread):
             raise OcrError("文字识别需要 Windows 10/11 及已安装的 OCR 语言组件。")
         if self.image.isNull():
             raise OcrError("所选区域没有可读取的图片。")
+        if self.isInterruptionRequested():
+            return "", ""
+        if self.mode != "windows":
+            try:
+                text = self._local()
+                if self.isInterruptionRequested():
+                    return "", ""
+                if text.strip():
+                    self.engine = "PP-OCRv6"
+                    return text, self.engine
+                if self.mode == "enhance":
+                    raise OcrError("增强识别未读到文字。")
+            except LocalOcrError as exc:
+                if self.mode == "enhance":
+                    raise OcrError(str(exc)) from exc
+            if self.isInterruptionRequested():
+                return "", ""
+            self.progress.emit("本机模型未返回文字，正在使用 Windows 识别…")
+        self.engine = "Windows"
+        self.enhanced = self.uncertain = False
+        return self._windows()
+
+    def _local(self) -> str:
+        image = self.image
+        if image.width() > 2400:
+            image = image.scaledToWidth(2400, Qt.TransformationMode.SmoothTransformation)
+        regions = tile_regions(image.width(), image.height())
+        lines = []
+        reader = self.reader or LocalReader()
+        try:
+            reader.start()
+            for i, (rect, start, end) in enumerate(regions):
+                if self.isInterruptionRequested():
+                    return ""
+                action = "增强识别" if self.mode == "enhance" else "本机识别"
+                self.progress.emit(f"{action}中    {i+1} / {len(regions)}")
+                tile = QImage(rect.size(), QImage.Format.Format_RGB32)
+                tile.fill(QColor("white"))
+                with QPainter(tile) as painter:
+                    painter.drawImage(tile.rect(), image, rect)
+                result = reader.read(tile, self.mode == "enhance", self.isInterruptionRequested)
+                if result is None:
+                    return ""
+                self.enhanced |= result["enhanced"]
+                for y, x, height, text, score in result["lines"]:
+                    y += rect.top()
+                    if not start <= y < end:
+                        continue
+                    # A box close to an overlap boundary can shift by a few pixels.
+                    if i and y < start + 60 and any(
+                        old_y < start and abs(old_y-y) < 0.55 * height and abs(old_x-x) < height
+                        and old_text == text for old_y, old_x, _, old_text, _ in lines[-12:]
+                    ):
+                        continue
+                    self.uncertain |= score < .85
+                    lines.append((y, x, height, text, score))
+            return arrange_lines(lines)
+        except LocalOcrError:
+            reader.close()
+            raise
+        finally:
+            if self.reader is None:
+                reader.close()
+
+    def _windows(self) -> tuple[str, str]:
         powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         if not powershell.is_file():
             raise OcrError("找不到 Windows PowerShell，无法调用系统文字识别。")

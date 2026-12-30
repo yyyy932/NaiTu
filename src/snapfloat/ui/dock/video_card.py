@@ -5,37 +5,28 @@ import re
 
 from PySide6.QtCore import QMimeData, QPoint, QProcess, Qt, QUrl, Signal
 from PySide6.QtGui import QDrag, QPixmap
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel
 
 from snapfloat.services.recording_service import ffmpeg_path
+from snapfloat.ui.dock.media_card import MediaCard
 
 
-class VideoCard(QWidget):
+class VideoCard(MediaCard):
     opened = Signal(Path)
     removed = Signal()
     drag_started = Signal()
     drag_finished = Signal()
 
     def __init__(self, path: Path):
-        super().__init__()
+        super().__init__(96, 55, "单击剪辑，拖到其他应用发送视频", "收起视频，保留文件")
         self.path = path
         self.press: QPoint | None = None
-        self.setFixedWidth(104)
-        self.setToolTip("单击剪辑，拖到支持文件拖放的窗口发送")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 0, 4, 0)
-        self.cover = QLabel("▶ 视频")
-        self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.cover.setFixedHeight(55)
-        layout.addWidget(self.cover)
-        row = QPushButton("× 收起")
-        row.clicked.connect(self.removed.emit)
-        layout.addWidget(row)
+        self.cover.setText("▶ 视频")
+        self.dismiss.clicked.connect(self.removed.emit)
         self.duration = QLabel("MP4", self.cover)
         self.duration.setStyleSheet("color: white; background: #222; padding: 2px;")
         self.duration.move(2, 32)
-        for label in (self.cover, self.duration):
-            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.duration.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.probe = QProcess(self)
         self.probe.finished.connect(self.load_cover)
         try:

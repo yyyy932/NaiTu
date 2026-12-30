@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QRect, Qt, QTimer, QSettings, QUrl
 from PySide6.QtGui import QGuiApplication, QIcon, QDesktopServices
-from PySide6.QtWidgets import QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QMainWindow, QMessageBox, QScrollArea, QWidget
 
 from snapfloat.services.hotkey_service import HotkeyError, HotkeyService
 from snapfloat.config import CAPTURE_HIDE_DELAY_MS
@@ -21,8 +21,10 @@ from snapfloat.services.recording_controller import RecordingController
 from snapfloat.storage.storage_service import StorageError, StorageService
 from snapfloat.ui.capture.capture_overlay import CaptureOverlay
 from snapfloat.ui.capture.long_capture_frame import LongCaptureFrame
+from snapfloat.ui.capture.long_capture_guide import LongCaptureGuide
 from snapfloat.ui.dock.top_dock import TopDock
 from snapfloat.ui.history_window import HistoryWindow
+from snapfloat.ui.home import HomePage
 from snapfloat.ui.image_editor import ImageEditor
 from snapfloat.ui.video_editor import VideoEditor
 from snapfloat.ui.hotkey_dialog import HotkeyDialog
@@ -70,53 +72,18 @@ def main() -> int:
     screenshots = ScreenshotService(storage)
     window = QMainWindow()
     window.setWindowTitle("奶图")
-    window.setMinimumSize(360, 180)
     window.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
-    status = QLabel("Choose a display area or capture the full desktop.")
-    status.setWordWrap(True)
-    path_label = QLabel(str(storage.image_directory))
-    path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-    path_label.setToolTip(str(storage.image_directory))
-    path_button = QPushButton("更改保存位置…")
-    region_button = QPushButton("区域截图")
-    full_button = QPushButton("全屏截图")
-    long_button = QPushButton("滚动长截图")
-    quit_button = QPushButton("退出程序")
-    hotkey_button = QPushButton("设置快捷键…")
-    layout = QVBoxLayout()
-    layout.addWidget(status)
-    path_row = QHBoxLayout()
-    path_row.addWidget(QLabel("图片保存位置"))
-    path_row.addWidget(path_label, 1)
-    path_row.addWidget(path_button)
-    layout.addLayout(path_row)
-    layout.addWidget(region_button)
-    layout.addWidget(full_button)
-    layout.addWidget(long_button)
-    record_mode = QComboBox()
-    record_mode.addItem("全屏录制（鼠标所在显示器）", "full")
-    record_mode.addItem("框选区域录制", "region")
-    record_button = QPushButton("开始录屏（电脑声音 + 画面）")
-    record_row = QHBoxLayout()
-    record_row.addWidget(record_mode)
-    record_row.addWidget(record_button)
-    layout.addLayout(record_row)
     default_videos = Path("D:/奶图/录屏") if Path("D:/奶图").is_dir() else Path.home() / "Videos" / "奶图"
     video_directory = Path(settings.value("video_directory", str(default_videos), type=str))
-    video_label = QLabel(str(video_directory))
-    video_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-    video_change = QPushButton("更改视频保存位置…")
-    video_open = QPushButton("打开视频文件夹")
-    video_row = QHBoxLayout()
-    video_row.addWidget(video_label, 1)
-    video_row.addWidget(video_change)
-    video_row.addWidget(video_open)
-    layout.addLayout(video_row)
-    layout.addWidget(quit_button)
-    layout.addWidget(hotkey_button)
-    central = QWidget()
-    central.setLayout(layout)
-    window.setCentralWidget(central)
+    home = HomePage(storage.image_directory, video_directory)
+    page = QScrollArea()
+    page.setFrameShape(QFrame.Shape.NoFrame)
+    page.setWidgetResizable(True)
+    page.setWidget(home)
+    window.setCentralWidget(page)
+    window.setMinimumSize(360, 180)
+    available = window.screen().availableGeometry()
+    window.resize(min(660, available.width()), min(524, available.height() - 40))
     overlays: list[CaptureOverlay] = []
     hotkeys = HotkeyService()
     dock = TopDock(settings=settings)
@@ -129,7 +96,7 @@ def main() -> int:
     def toggle_recording() -> None:
         if not recorder.active and capture_active:
             return
-        recorder.toggle(record_mode.currentData(), video_directory)
+        recorder.toggle(home.mode.currentData(), video_directory)
 
     def change_video_directory() -> None:
         nonlocal video_directory
@@ -137,21 +104,24 @@ def main() -> int:
         if selected:
             video_directory = Path(selected)
             settings.setValue("video_directory", selected)
-            video_label.setText(selected)
+            home.video_path.setText(str(video_directory))
+            home.banner.set_message("视频保存位置已更新")
 
-    def open_videos() -> None:
+    def open_directory(directory: Path) -> None:
         try:
-            video_directory.mkdir(parents=True, exist_ok=True)
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(video_directory)))
+            directory.mkdir(parents=True, exist_ok=True)
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory))):
+                QMessageBox.warning(window, "无法打开文件夹", str(directory))
         except OSError as exc:
             QMessageBox.warning(window, "无法打开文件夹", str(exc))
 
-    record_button.clicked.connect(toggle_recording)
-    video_change.clicked.connect(change_video_directory)
-    video_open.clicked.connect(open_videos)
-    recorder.active_changed.connect(lambda active: record_button.setText(
-        "结束录制 / 取消倒计时" if active else "开始录屏（电脑声音 + 画面）"))
-    recorder.saved.connect(lambda path: status.setText(f"录屏已保存：{path}"))
+    home.record.clicked.connect(toggle_recording)
+    home.change_video.clicked.connect(change_video_directory)
+    home.open_video.clicked.connect(lambda: open_directory(video_directory))
+    home.open_image.clicked.connect(lambda: open_directory(storage.image_directory))
+    home.history.clicked.connect(tray.show_history)
+    recorder.active_changed.connect(home.set_recording)
+    recorder.saved.connect(lambda path: home.banner.set_message(f"录屏已保存：{path}"))
     recorder.saved.connect(lambda path: dock.add_video(Path(path)))
 
     def edit_video(path: Path) -> None:
@@ -234,7 +204,7 @@ def main() -> int:
     def finish_full_capture() -> None:
         try:
             record = screenshots.capture_full_screen()
-            status.setText(f"已保存 {record.width}×{record.height}：{record.file_path}")
+            home.banner.set_message(f"已保存 {record.width}×{record.height}：{record.file_path}")
             dock.add_screenshot(record)
         except (OSError, StorageError, RuntimeError) as exc:
             show_capture_error(exc)
@@ -249,8 +219,8 @@ def main() -> int:
         try:
             storage.set_image_directory(Path(selected))
             settings.setValue("image_directory", str(storage.image_directory))
-            path_label.setText(str(storage.image_directory))
-            status.setText("保存位置已更新；已有截图和历史记录保留原位。")
+            home.image_path.setText(str(storage.image_directory))
+            home.banner.set_message("保存位置已更新；已有截图和历史记录保留原位。")
         except OSError as exc:
             QMessageBox.critical(window, "无法更改保存位置", str(exc))
 
@@ -263,7 +233,7 @@ def main() -> int:
         screens = QGuiApplication.screens()
         screen = QGuiApplication.screenAt(QGuiApplication.primaryScreen().geometry().center())
         screen_index = screens.index(screen) if screen in screens else 0
-        overlay = CaptureOverlay(screen_index)
+        overlay = CaptureOverlay(screen_index, mode="long" if long_mode else "region")
         overlays.append(overlay)
 
         def selected(rect: QRect, index: int) -> None:
@@ -280,7 +250,7 @@ def main() -> int:
         def finish_region_capture(rect: QRect, index: int, overlay: CaptureOverlay) -> None:
             try:
                 record = screenshots.capture_region(rect, index, QGuiApplication.screens()[index])
-                status.setText(f"已保存 {record.width}×{record.height}：{record.file_path}")
+                home.banner.set_message(f"已保存 {record.width}×{record.height}：{record.file_path}")
                 dock.add_screenshot(record)
             except (OSError, StorageError, RuntimeError, ValueError) as exc:
                 show_capture_error(exc)
@@ -304,12 +274,10 @@ def main() -> int:
         if capture_active or recorder.active:
             return
         shortcut = hotkeys.labels()[3]
-        QMessageBox.information(window, "滚动长截图",
-            f"框选页面中会滚动的内容，避开固定标题栏。\n"
-            f"选好后等待一秒，再向下慢慢滚动；每次滚动不超过半屏，并停顿约一秒。\n"
-            f"滚完后停顿一秒，点击框旁的“结束并保存”，或按 {shortcut} 保存。\n"
-            "选区时按 Esc 取消。")
-        if prepare_capture():
+        guide = LongCaptureGuide(shortcut, window)
+        accepted = guide.exec()
+        guide.deleteLater()
+        if accepted and prepare_capture():
             QTimer.singleShot(CAPTURE_HIDE_DELAY_MS, lambda: show_region_overlay(True))
 
     def start_long_worker(rect: QRect, index: int) -> None:
@@ -340,8 +308,8 @@ def main() -> int:
             guard_status_timer = QTimer(long_frame)
             guard_status_timer.setInterval(100)
             guard = scroll_guard
-            label = long_frame.scroll_label
-            guard_status_timer.timeout.connect(lambda: label.setText(guard.status))
+            show_status = long_frame.set_scroll_status
+            guard_status_timer.timeout.connect(lambda: show_status(guard.status))
             guard_status_timer.start()
             long_worker.start()
         except Exception as exc:
@@ -350,7 +318,7 @@ def main() -> int:
 
     def long_completed(record, warning: str) -> None:
         dock.add_screenshot(record)
-        status.setText(f"长截图已保存 {record.width}×{record.height}：{record.file_path}")
+        home.banner.set_message(f"长截图已保存 {record.width}×{record.height}：{record.file_path}")
         restore_capture_ui()
         if warning:
             QMessageBox.warning(window, "长截图已保存部分内容", warning)
@@ -376,21 +344,22 @@ def main() -> int:
     tray.menu.addAction("完成长截图并保存", finish_long)
     app.aboutToQuit.connect(stop_long_worker)
 
-    region_button.clicked.connect(begin_region)
+    home.region.clicked.connect(begin_region)
     dock.region_requested.connect(begin_region)
-    full_button.clicked.connect(capture_full)
-    long_button.clicked.connect(begin_long)
-    quit_button.clicked.connect(app.quit)
-    path_button.clicked.connect(choose_image_directory)
-    def shortcut_status() -> str:
-        labels = hotkeys.labels()
-        return f"快捷键：{labels[0]} 区域 · {labels[1]} 全屏 · {labels[2]} 历史 · {labels[3]} 长截图 · {labels[4]} 录屏/结束"
+    home.full.clicked.connect(capture_full)
+    home.long.clicked.connect(begin_long)
+    home.quit.clicked.connect(app.quit)
+    home.change_image.clicked.connect(choose_image_directory)
+
+    def show_shortcuts() -> None:
+        home.set_shortcuts(hotkeys.labels())
+        home.banner.set_message("鼠标移到屏幕左上角，即可唤出贴图栏")
 
     def edit_hotkeys() -> None:
         if HotkeyDialog(hotkeys, settings, window).exec():
-            status.setText(shortcut_status())
+            show_shortcuts()
 
-    hotkey_button.clicked.connect(edit_hotkeys)
+    home.hotkeys.clicked.connect(edit_hotkeys)
     hotkeys.region_requested.connect(begin_region)
     hotkeys.fullscreen_requested.connect(capture_full)
     hotkeys.history_requested.connect(tray.show_history)
@@ -401,10 +370,11 @@ def main() -> int:
             hotkeys.configure(saved_hotkeys)
         else:
             hotkeys.start()
-        status.setText(shortcut_status())
+        show_shortcuts()
     except HotkeyError as exc:
         logger.warning("Global shortcuts unavailable: %s", exc)
-        status.setText(f"全局快捷键不可用：{exc}")
+        home.set_shortcuts(["未启用"] * 5)
+        home.banner.set_message(f"快捷键未启用，请重新设置。{exc}", warning=True)
     app.aboutToQuit.connect(hotkeys.stop)
     app.aboutToQuit.connect(storage.close)
     app.aboutToQuit.connect(dock.close)

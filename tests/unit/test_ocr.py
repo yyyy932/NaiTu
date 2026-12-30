@@ -76,7 +76,7 @@ def test_real_system_ocr_reads_text_and_long_image(qapp):
     for y in (100, 1810, 3700):
         painter.drawText(40, y, "奶图文字测试 12345")
     painter.end()
-    text, language = OcrWorker(image).recognize()
+    text, language = OcrWorker(image, mode="windows").recognize()
     assert language == "zh-Hans-CN"
     assert text.count("12345") == 3
     assert "奶图" in text
@@ -111,7 +111,7 @@ def test_real_small_chinese_radicals_are_recombined(qapp):
     painter.setPen(QColor("black"))
     painter.drawText(15, 70, "你他他们什么你好 但住作做体件休位低")
     painter.end()
-    worker = OcrWorker(image)
+    worker = OcrWorker(image, mode="windows")
     text, language = worker.recognize()
     assert text == "你他他们什么你好但住作做体件休位低"
     assert worker.corrected_characters >= 1

@@ -7,15 +7,16 @@ from uuid import UUID
 from PySide6.QtCore import QPoint, Qt, Signal, QUrl
 from PySide6.QtGui import QDrag, QPixmap, QImage
 from PySide6.QtCore import QMimeData
-from PySide6.QtWidgets import QApplication, QFrame, QLabel, QVBoxLayout, QToolButton, QMenu
+from PySide6.QtWidgets import QApplication, QMenu
 
+from snapfloat.ui.dock.media_card import MediaCard
 from snapfloat.config import THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH
 from snapfloat.domain.screenshot import Screenshot
 
 logger = logging.getLogger(__name__)
 
 
-class ThumbnailWidget(QFrame):
+class ThumbnailWidget(MediaCard):
     """Display one screenshot thumbnail with preview and remove controls."""
 
     preview_requested = Signal(Path)
@@ -24,33 +25,16 @@ class ThumbnailWidget(QFrame):
     drag_finished = Signal()
 
     def __init__(self, screenshot: Screenshot) -> None:
-        super().__init__()
+        super().__init__(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
+                         "单击编辑，拖到其他应用发送图片", "收起截图，保留历史图片")
         self.screenshot = screenshot
         self._drag_start: QPoint | None = None
-        self.setObjectName("thumbnail")
-        self.setFixedWidth(THUMBNAIL_WIDTH + 12)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(2)
-        image = QLabel()
-        image.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        image.setFixedSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
-        image.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         pixmap = QPixmap(str(screenshot.file_path))
-        image.setPixmap(pixmap.scaled(image.size(), Qt.AspectRatioMode.KeepAspectRatio,
-                                     Qt.TransformationMode.SmoothTransformation))
-        image.setToolTip("单击编辑；按住左键拖到其他应用发送图片")
-        layout.addWidget(image)
-        close = QToolButton()
-        close.setText("×")
-        close.setToolTip("从 Dock 移除（保留历史图片）")
-        close.clicked.connect(lambda: self.remove_requested.emit(screenshot.id))
-        layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
+        self.cover.setPixmap(pixmap.scaled(self.cover.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                           Qt.TransformationMode.SmoothTransformation))
+        self.dismiss.clicked.connect(lambda: self.remove_requested.emit(screenshot.id))
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_context_menu)
-        self.setStyleSheet("QFrame#thumbnail { background: rgba(255,255,255,35); border-radius: 8px; }"
-                           "QFrame#thumbnail:hover { background: rgba(255,255,255,70); }")
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
 
     def _show_context_menu(self, position: object) -> None:
         menu = QMenu(self)

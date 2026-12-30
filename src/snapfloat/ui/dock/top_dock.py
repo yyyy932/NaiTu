@@ -1,12 +1,11 @@
 """Auto-hiding screen-edge Dock for saved screenshots."""
 
 from pathlib import Path
-from snapfloat.ui.dock.video_card import VideoCard
 from uuid import UUID
 
-from PySide6.QtCore import QEvent, QRect, QSettings, QTimer, Qt, Signal
-from PySide6.QtGui import QCursor, QGuiApplication
-from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QRect, QSettings, QSize, QTimer, Qt, Signal
+from PySide6.QtGui import QCursor, QGuiApplication, QIcon
+from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from snapfloat.config import (
     COLLAPSE_DELAY_MS, DOCK_EXPANDED_HEIGHT, DOCK_EXPANDED_WIDTH,
@@ -14,6 +13,8 @@ from snapfloat.config import (
 )
 from snapfloat.domain.screenshot import Screenshot
 from snapfloat.ui.dock.thumbnail_widget import ThumbnailWidget
+from snapfloat.ui.dock.video_card import VideoCard
+from snapfloat.ui.visuals import ASSETS, icon
 
 
 class TopDock(QWidget):
@@ -48,45 +49,54 @@ class TopDock(QWidget):
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(8, 4, 8, 8)
+        outer.setContentsMargins(6, 4, 6, 6)
         panel = QFrame()
-        panel.setStyleSheet("QFrame { background: rgba(35, 38, 44, 225); border-radius: 12px; }")
+        panel.setObjectName("shelf")
+        panel.setStyleSheet(_STYLE)
         self.panel_layout = QHBoxLayout(panel)
         self.panel_layout.setContentsMargins(8, 8, 8, 8)
+        self.panel_layout.setSpacing(8)
         outer.addWidget(panel)
-        self.home_button = QPushButton("首页", panel)
-        self.home_button.setFixedWidth(64)
-        self.home_button.setMinimumHeight(60)
-        self.home_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.home_button = QPushButton(QIcon(str(ASSETS / "naitu.ico")), "首页", panel)
+        self.home_button.setIconSize(QSize(39, 39))
         self.home_button.setToolTip("打开奶图首页")
-        self.home_button.setStyleSheet(
-            "QPushButton { color: white; background: #353b46; border: none; "
-            "border-radius: 8px; } QPushButton:hover { background: #4b5565; }"
-        )
         self.home_button.clicked.connect(self.home_requested.emit)
-        self.panel_layout.addWidget(self.home_button)
-        self.region_button = QPushButton("区域截图", panel)
-        self.region_button.setFixedWidth(80)
-        self.region_button.setMinimumHeight(60)
-        self.region_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.region_button = QPushButton(icon("region"), "区域截图", panel)
+        self.region_button.setObjectName("capture")
         self.region_button.setToolTip("框选截图区域")
-        self.region_button.setStyleSheet(self.home_button.styleSheet())
         self.region_button.clicked.connect(self.region_requested.emit)
-        self.panel_layout.addWidget(self.region_button)
         self.edge_button = QPushButton(panel)
-        self.edge_button.setFixedWidth(80)
-        self.edge_button.setMinimumHeight(60)
-        self.edge_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.edge_button.setStyleSheet(self.home_button.styleSheet())
         self.edge_button.clicked.connect(self._toggle_edge)
-        self.panel_layout.addWidget(self.edge_button)
+        for button in (self.home_button, self.region_button, self.edge_button):
+            if button is not self.home_button:
+                button.setIconSize(QSize(21, 21))
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.panel_layout.addWidget(button)
+        self.divider = QFrame()
+        self.divider.setObjectName("divider")
+        self.panel_layout.addWidget(self.divider)
         self.scroll = QScrollArea()
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.viewport().setAutoFillBackground(False)
         self.scroll.setWidgetResizable(True)
         self.row = QWidget()
+        self.row.setObjectName("strip")
         self.row_layout = QHBoxLayout(self.row)
         self.row_layout.setContentsMargins(0, 0, 0, 0)
         self.row_layout.setSpacing(THUMBNAIL_SPACING)
+        self.empty = QWidget()
+        self.empty_layout = QHBoxLayout(self.empty)
+        self.empty_layout.setContentsMargins(8, 8, 8, 8)
+        self.empty_layout.setSpacing(12)
+        portrait = QLabel()
+        portrait.setPixmap(QIcon(str(ASSETS / "naiwa.png")).pixmap(QSize(66, 58), self.devicePixelRatioF()))
+        self.empty_layout.addWidget(portrait, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.hint = QLabel()
+        self.hint.setObjectName("hint")
+        self.empty_layout.addWidget(self.hint)
+        self.row_layout.addWidget(self.empty)
         self.scroll.setWidget(self.row)
+        self.row.setAutoFillBackground(False)
         self.panel_layout.addWidget(self.scroll, 1)
         self.hide()
 
@@ -103,11 +113,21 @@ class TopDock(QWidget):
         direction = QBoxLayout.Direction.TopToBottom if self._on_left else QBoxLayout.Direction.LeftToRight
         self.panel_layout.setDirection(direction)
         self.row_layout.setDirection(direction)
-        self.row_layout.setAlignment(Qt.AlignmentFlag.AlignTop if self._on_left else Qt.AlignmentFlag(0))
+        align = Qt.AlignmentFlag
+        self.row_layout.setAlignment((align.AlignTop | align.AlignHCenter) if self._on_left else align.AlignLeft)
+        self.divider.setFixedSize(QSize(110, 1) if self._on_left else QSize(1, 46))
+        self.panel_layout.setAlignment(self.divider, align.AlignCenter)
         for button in (self.home_button, self.region_button, self.edge_button):
-            self.panel_layout.setAlignment(
-                button, Qt.AlignmentFlag.AlignHCenter if self._on_left else Qt.AlignmentFlag(0)
-            )
+            button.setFixedSize(QSize(134, 48) if self._on_left else QSize(112, 64))
+            self.panel_layout.setAlignment(button, align.AlignCenter)
+        self.edge_button.setIcon(icon("top" if self._on_left else "left", "#e0e4dd"))
+        self.empty_layout.setDirection(direction)
+        self.hint.setAlignment(align.AlignCenter if self._on_left else align.AlignVCenter | align.AlignLeft)
+        self.hint.setText(
+            "截图和录屏<br>会出现在这里" if self._on_left else
+            "<b>截图和录屏会出现在这里</b><br>单击编辑，拖到其他应用分享"
+        )
+        self.row_layout.setAlignment(self.empty, align.AlignHCenter if self._on_left else align.AlignVCenter)
         self.edge_button.setText("移到顶部" if self._on_left else "移到左侧")
         as_needed = Qt.ScrollBarPolicy.ScrollBarAsNeeded
         always_off = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
@@ -176,16 +196,22 @@ class TopDock(QWidget):
         item.drag_finished.connect(lambda: self.set_hide_suspended(False))
         item.installEventFilter(self)
         self._items[screenshot.id] = item
-        self.row_layout.insertWidget(0, item)
-        self.row.adjustSize()
+        self.empty.hide()
+        self.row_layout.insertWidget(0, item, alignment=Qt.AlignmentFlag.AlignCenter)
 
     def add_video(self, path: Path) -> None:
         item = VideoCard(path)
         item.opened.connect(self.video_requested.emit)
-        item.removed.connect(item.deleteLater)
+        item.removed.connect(lambda: self._remove_card(item))
         item.drag_started.connect(lambda: self.set_hide_suspended(True))
         item.drag_finished.connect(lambda: self.set_hide_suspended(False))
-        self.row_layout.insertWidget(0, item)
+        self.empty.hide()
+        self.row_layout.insertWidget(0, item, alignment=Qt.AlignmentFlag.AlignCenter)
+
+    def _remove_card(self, item: QWidget) -> None:
+        self.row_layout.removeWidget(item)
+        item.deleteLater()
+        self.empty.setVisible(self.row_layout.count() == 1)
 
     def _preview(self, path: Path) -> None:
         self.edit_requested.emit(path)
@@ -194,8 +220,7 @@ class TopDock(QWidget):
         """Remove a thumbnail from the current Dock session, keeping its file and record."""
         item = self._items.pop(image_id, None)
         if item:
-            self.row_layout.removeWidget(item)
-            item.deleteLater()
+            self._remove_card(item)
             self.dismiss_requested.emit(image_id)
 
     def set_hide_suspended(self, suspended: bool) -> None:
@@ -238,3 +263,28 @@ class TopDock(QWidget):
     def closeEvent(self, event: object) -> None:
         self._pointer_timer.stop()
         super().closeEvent(event)
+
+
+_STYLE = """
+#shelf { background: rgba(34, 39, 37, 248); border: 1px solid #4b514c; border-radius: 16px; }
+#shelf > QPushButton {
+    font: bold 14px "Microsoft YaHei UI"; color: #f6f6ee;
+    border: 2px solid transparent; background: #383f3b; border-radius: 11px;
+}
+#shelf > QPushButton:hover { background: #4c5650; }
+#shelf > QPushButton:pressed { background: #242925; }
+#shelf #capture { background: #ffda63; color: #302b1f; }
+#shelf #capture:hover { background: #ffe58b; }
+#shelf #capture:pressed { background: #f2c54a; }
+#shelf > QPushButton:focus, #shelf #capture:focus { border-color: #70c9ae; }
+#divider { background: #535c55; }
+#shelf QScrollArea, #strip { background: transparent; border: none; }
+#hint { color: #d1d7d2; font: 13px "Microsoft YaHei UI"; }
+#shelf QScrollBar { background: transparent; }
+#shelf QScrollBar:horizontal { height: 7px; }
+#shelf QScrollBar:vertical { width: 7px; }
+#shelf QScrollBar::handle { background: #78857e; border-radius: 3px; min-width: 24px; min-height: 24px; }
+#shelf QScrollBar::handle:hover { background: #ffda63; }
+#shelf QScrollBar::add-line, #shelf QScrollBar::sub-line { width: 0; height: 0; }
+#shelf QScrollBar::add-page, #shelf QScrollBar::sub-page { background: transparent; }
+"""

@@ -67,7 +67,7 @@ class RecordingController(QObject):
         self.screen = screen
         self.index = QGuiApplication.screens().index(screen)
         if mode == "region":
-            self.overlay = CaptureOverlay(self.index)
+            self.overlay = CaptureOverlay(self.index, mode="record")
             self.overlay.selected.connect(self.selected)
             self.overlay.cancelled.connect(self.cleanup)
             self.overlay.show()
@@ -98,10 +98,10 @@ class RecordingController(QObject):
         if self.state == "countdown":
             remaining = math.ceil(self.deadline - monotonic())
             if remaining > 0:
-                self.controls.label.setText(f"{remaining} 秒后录制画面 + 电脑声音")
+                self.controls.countdown(remaining)
             else:
                 self.state = "starting"
-                self.controls.label.setText("正在启动录制与系统声音采集…")
+                self.controls.starting()
                 self.worker = RecordingWorker(self.bounds, self.directory)
                 self.worker.started_recording.connect(self.started)
                 self.worker.saved.connect(self.on_saved)
@@ -110,7 +110,7 @@ class RecordingController(QObject):
                 self.worker.start()
         elif self.state == "recording":
             elapsed = int(monotonic() - self.started_at)
-            self.controls.label.setText(f"● 录制中 {elapsed//60:02}:{elapsed%60:02} · 电脑声音")
+            self.controls.recording(elapsed)
 
     def started(self, device: str) -> None:
         if self.state == "finishing":
@@ -118,8 +118,7 @@ class RecordingController(QObject):
             return
         self.state = "recording"
         self.started_at = monotonic()
-        self.controls.label.setToolTip(f"声音来源：{device}；不采集麦克风")
-        self.controls.stop_button.setText("结束录制")
+        self.controls.started(device)
 
     def stop(self) -> None:
         if not self.active:

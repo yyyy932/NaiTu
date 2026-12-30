@@ -6,7 +6,10 @@ import sys
 
 from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QProgressBar, QVBoxLayout, QWidget
+
+from snapfloat.ui.capture.control_bar import ControlBar
+from snapfloat.ui.studio import button, label
 from snapfloat.config import LONG_CAPTURE_WARN_FRACTION, LONG_CAPTURE_URGENT_FRACTION
 
 
@@ -33,25 +36,33 @@ class LongCaptureFrame(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setGeometry(selection)
-        self.border_color = QColor("#20a0ff")
-        self.controls = QWidget(None, flags)
-        self.controls.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.controls.setStyleSheet("background: #263546; color: white;")
-        layout = QHBoxLayout(self.controls)
-        layout.setContentsMargins(6, 6, 6, 6)
-        self.progress_label = QLabel("正在开始长截图…")
-        self.progress_label.setFixedWidth(230)
-        self.progress_label.setWordWrap(True)
-        layout.addWidget(self.progress_label)
-        self.scroll_label = QLabel("限速中：等待画面稳定")
-        self.scroll_label.setFixedWidth(200)
+        self.border_color = QColor("#ffda63")
+        self.controls = ControlBar("long")
+        compact = screen_bounds.width() < 610
+        self.controls.setFixedSize(min(596, screen_bounds.width() - 12), 110 if compact else 76)
+        progress = QVBoxLayout()
+        progress.setSpacing(4)
+        self.progress_label = label("正在开始长截图…", "detail")
+        progress.addWidget(self.progress_label)
+        self.meter = QProgressBar()
+        self.meter.setTextVisible(False)
+        self.meter.setFixedHeight(5)
+        self.meter.setRange(0, 1000)
+        self.meter.setValue(0)
+        progress.addWidget(self.meter)
+        self.controls.row.addLayout(progress, 1)
+        self.scroll_label = label("等待画面稳定")
         self.scroll_label.setWordWrap(True)
-        layout.addWidget(self.scroll_label)
-        self.finish_button = QPushButton("结束并保存")
-        self.finish_button.setMinimumSize(110, 32)
+        if compact:
+            progress.addWidget(self.scroll_label)
+        else:
+            self.scroll_label.setFixedWidth(172)
+            self.controls.row.addWidget(self.scroll_label)
+        self.finish_button = button("结束并保存", "save", "primary")
+        self.finish_button.setFixedWidth(130)
         self.finish_button.clicked.connect(self.finish_requested.emit)
-        layout.addWidget(self.finish_button)
-        self.controls.adjustSize()
+        self.controls.row.addWidget(self.finish_button)
+        self._style_progress("#dcae2d", "#40371e")
         width, height = self.controls.width(), self.controls.height()
         x = min(selection.right() - width + 1, screen_bounds.right() - width + 1)
         x = max(screen_bounds.left(), x)
@@ -59,6 +70,12 @@ class LongCaptureFrame(QWidget):
             y = selection.bottom() + 8
         elif selection.top() - height - 8 >= screen_bounds.top():
             y = selection.top() - height - 8
+        elif selection.right() + 8 + width <= screen_bounds.right():
+            x = selection.right() + 8
+            y = min(selection.top(), screen_bounds.bottom() - height + 1)
+        elif selection.left() - 8 - width >= screen_bounds.left():
+            x = selection.left() - 8 - width
+            y = min(selection.top(), screen_bounds.bottom() - height + 1)
         else:
             y = max(screen_bounds.top(), min(selection.top() + 8,
                                             screen_bounds.bottom() - height + 1))
@@ -74,29 +91,49 @@ class LongCaptureFrame(QWidget):
     def mark_finishing(self) -> None:
         self.finish_button.setText("正在保存…")
         self.finish_button.setEnabled(False)
+        self.scroll_label.setText("正在保存，请停止滚动")
+
+    def set_scroll_status(self, status: str) -> None:
+        if self.finish_button.isEnabled():
+            self.scroll_label.setText(status)
+
+    def _style_progress(self, bar: str, text: str) -> None:
+        self.progress_label.setStyleSheet(f"font-size: 12px; color: {text};")
+        self.meter.setStyleSheet(
+            "QProgressBar { background: #e8e7e0; border: none; border-radius: 2px; }"
+            f"QProgressBar::chunk {{ background: {bar}; border-radius: 2px; }}"
+        )
 
     def update_progress(self, height: int, limit: int) -> None:
         """Show current height and warn without interrupting scrolling."""
         fraction = height / max(1, limit)
-        color = "#20a0ff"
+        border, bar, text = "#ffda63", "#dcae2d", "#40371e"
         message = "正在滚动截图"
-        if fraction >= 1:
-            message, color = "已到上限，自动保存中", "#ff7474"
-            self.mark_finishing()
-        elif fraction >= LONG_CAPTURE_URGENT_FRACTION:
-            message, color = "即将到上限，到限自动保存", "#ff7474"
+        if fraction >= LONG_CAPTURE_URGENT_FRACTION:
+            border, bar, text = "#ff7463", "#cf493b", "#a53127"
+            message = "即将到上限，到限自动保存"
+            if fraction >= 1:
+                message = "已到上限，自动保存中"
+                self.mark_finishing()
         elif fraction >= LONG_CAPTURE_WARN_FRACTION:
-            message, color = "快到上限，可结束保存", "#ffca64"
+            border, bar, text = "#ff9e38", "#e47e1f", "#954408"
+            message = "快到上限，可结束保存"
+        if not self.finish_button.isEnabled() and fraction < 1:
+            message = "正在保存长截图"
         self.progress_label.setText(
-            f"{height:,} / {limit:,} 像素（{fraction:.0%}）\n{message}")
-        self.progress_label.setStyleSheet(f"color: {color};")
-        self.border_color = QColor(color)
-        self.update()
+            f"{height:,} / {limit:,} 像素 · {fraction:.0%}\n{message}")
+        self.meter.setValue(min(1000, int(fraction * 1000)))
+        if self.border_color != QColor(border):
+            self.border_color = QColor(border)
+            self._style_progress(bar, text)
+            self.update()
 
     def paintEvent(self, event: object) -> None:
-        painter = QPainter(self)
-        painter.setPen(QPen(self.border_color, 3))
-        painter.drawRect(self.rect().adjusted(2, 2, -2, -2))
+        with QPainter(self) as painter:
+            painter.setPen(QPen(QColor("#40371e"), 4))
+            painter.drawRect(self.rect().adjusted(2, 2, -2, -2))
+            painter.setPen(QPen(self.border_color, 2))
+            painter.drawRect(self.rect().adjusted(2, 2, -2, -2))
 
     def closeEvent(self, event: object) -> None:
         self.controls.close()
